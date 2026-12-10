@@ -23,7 +23,8 @@ const v = (verdict, why, say = '') => ({ verdict, why, say });
 export function classify({ status = 0, title = '', text = '', error = '', dns = null, rendered = false, htmlLen = null } = {}) {
   title = title || ''; text = text || ''; error = error || ''; status = Number(status || 0);
   if (dns === 3) return v('BROKEN', 'Domain does not exist (expired)', "didn't load (the domain no longer exists)");
-  if (E_PROXY.test(error) || (E_PROXY.test(text.slice(0, 400)) && !status)) return v('UNVERIFIABLE', 'our network could not reach it');
+  // e.g. our own proxy's "502 upstream request failed" page
+  if (E_PROXY.test(error) || (text.trim().length < THIN && E_PROXY.test(`${title} ${text.slice(0, 400)}`))) return v('UNVERIFIABLE', 'our network could not reach it');
   if (error && !status) {
     if (E_RESOLVE.test(error)) return (dns === 0 || dns === null || dns === undefined) ? v('UNVERIFIABLE', 'DNS lookup failed on our side, but the domain exists') : v('CHECK', `DNS error (status ${dns})`);
     if (E_REFUSED.test(error)) return v('BROKEN', 'Server refuses connections (site down)', "didn't load");

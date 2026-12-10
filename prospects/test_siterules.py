@@ -28,6 +28,7 @@ CASES = [
     ('bare 403', dict(status=403, title='', text='Forbidden'), 'UNVERIFIABLE'),
     ('connection reset', dict(error='page.goto: net::ERR_CONNECTION_RESET at https://x.com/'), 'UNVERIFIABLE'),
     ('DNS failed here, domain exists', dict(error='page.goto: net::ERR_NAME_NOT_RESOLVED at http://x.com/', dns=0), 'UNVERIFIABLE'),
+    ('our proxy\'s 502 "upstream request failed"', dict(status=502, title='', text='upstream request failed'), 'UNVERIFIABLE'),
     ('proxy tunnel failure', dict(error='page.goto: net::ERR_TUNNEL_CONNECTION_FAILED'), 'UNVERIFIABLE'),
     # Really broken
     ('domain gone (NXDOMAIN)', dict(error='page.goto: net::ERR_NAME_NOT_RESOLVED at http://x.com/', dns=3), 'BROKEN'),

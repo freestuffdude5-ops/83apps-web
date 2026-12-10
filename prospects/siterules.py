@@ -43,8 +43,8 @@ def classify(status=None, title='', text='', error='', dns=None, rendered=False,
     status = int(status or 0)
     if dns == 3:
         return _v('BROKEN', 'Domain does not exist (expired)', "didn't load (the domain no longer exists)")
-    if E_PROXY.search(error) or E_PROXY.search(text[:400]) and not status:
-        return _v('UNVERIFIABLE', 'our network could not reach it')
+    if E_PROXY.search(error) or (len(text.strip()) < THIN and E_PROXY.search(f'{title} {text[:400]}')):
+        return _v('UNVERIFIABLE', 'our network could not reach it')     # e.g. our own proxy's "502 upstream request failed"
     if error and not status:
         if E_RESOLVE.search(error):
             return _v('UNVERIFIABLE', 'DNS lookup failed on our side, but the domain exists') if dns in (0, None) else _v('CHECK', f'DNS error (status {dns})')
