@@ -9,7 +9,7 @@ BROKEN means a customer tapping the Website button would see a failure. CHECK me
 not proven. UNVERIFIABLE means the site blocked or could not be reached from our network (bot protection, firewall),
 which says nothing about what real visitors see. Only BROKEN, confirmed twice (see settle), makes a "broken site" lead.
 """
-import json, os, re, time
+import json, os, re, subprocess, time
 
 RULES_VERSION = 2          # bump when the rules change; older stored verdicts are treated as unconfirmed
 CONFIRM_GAP = 20 * 3600    # a site must fail twice, this far apart, before it is called broken
@@ -53,6 +53,16 @@ def link_kind(url):
     if on(SOCIAL_HOSTS): return 'social'
     if on(BOOKING_HOSTS) or re.match(r'(www\.)?google\.[a-z.]+$', host) and '/maps' in url: return 'booking/free page'
     return 'own site'
+
+
+def https_available(url, timeout=12):
+    """True if the https:// version of url's host answers at all. Chrome (115+) upgrades http:// links to https://
+    whenever that works, so a visitor only sees "Not secure" when it does not."""
+    m = re.match(r'^(?:https?://)?([^/?#]+)', (url or '').strip(), re.I)
+    if not m: return False
+    r = subprocess.run(['curl', '-s', '-o', '/dev/null', '-m', str(timeout), '-w', '%{http_code}', '-A', 'Mozilla/5.0 Chrome/131', f'https://{m.group(1)}/'],
+                       capture_output=True, text=True)
+    return r.returncode == 0 and r.stdout.strip() not in ('', '000')
 
 
 def _v(verdict, why, say=''):

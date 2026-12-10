@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-from siterules import classify, settle, alt_host, link_kind, RULES_VERSION
+from siterules import classify, settle, alt_host, link_kind, https_available, RULES_VERSION
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--db', default=os.path.join(HERE, 'data', 'fl.db'))
@@ -101,7 +101,9 @@ def check(url):
         c = classify(status, title, text, error)
         last = dict(url=url, host=host, dns=None, status=status, final=final[:300], title=title, verdict=c['verdict'], why=c['why'])
         if c['verdict'] == 'OK' or (c['verdict'] == 'CHECK' and 'spam' in c['why']):
-            last.update(quality(body, final, _ms)); return last
+            last.update(quality(body, final, _ms))
+            if not last['https'] and https_available(final or url): last['https'] = 1     # Chrome upgrades to https by itself
+            return last
         if i == 0: time.sleep(2)
     if not last['status']:             # DNS is only looked up if the page can't be loaded (saves a TLS handshake per site)
         st = doh(host)

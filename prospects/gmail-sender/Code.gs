@@ -413,6 +413,7 @@ function recheckClaims_(website, claims) {
     }
     if (res.error || res.code >= 400) return 'website could not be re-checked (' + (res.error || 'HTTP ' + res.code) + ')';
     if (c === 'not_secure' && /^https:/i.test(res.url)) return 'website now redirects to https (claim "Not secure" no longer true)';
+    if (c === 'not_secure' && !fetchFollow_('https://' + String(res.url).replace(/^https?:\/\//i, '').split('/')[0] + '/').error) return 'website works on https, and Chrome switches to it (claim "Not secure" not true)';
     if (c === 'not_mobile_vp' && /<meta[^>]+name=["']?viewport/i.test(res.body)) return 'website now has a mobile layout (claim no longer true)';
     const m = c.match(/^old_(\d{4})$/);
     if (m) {

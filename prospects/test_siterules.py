@@ -81,6 +81,12 @@ for url, want in links:
     got = link_kind(url); ok = got == want; fails += not ok
     print(f"{'ok  ' if ok else 'FAIL'} link {url or '(empty)':45} -> {got}")
 
+# https check (live network): example.com answers on https; a non-existent host does not
+from siterules import https_available
+for url, want in [('http://example.com/', True), ('http://this-domain-does-not-exist-83apps-test.com/', False)]:
+    got = https_available(url); ok = got == want; fails += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} https_available {url} -> {got}")
+
 # Fail-twice rule
 t0 = 1_700_000_000
 checks = [

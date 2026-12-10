@@ -3,8 +3,10 @@
 Returns dict(subject, alt_subject, body, followup_body, claims, skip). skip is set when there is nothing true
 and specific to say (e.g. their website turned out to be fine), so the lead is not emailed.
 """
-import re
+import os, re, sys
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from emails import host_of
+from siterules import https_available
 
 SHOT = ("My sites start at $250 depending on what you need. You choose the look and what goes on it, and every site is set up "
         "so Google and AI search tools can read your services, hours and reviews.")
@@ -92,7 +94,7 @@ def verified_issues(lead):
         return out
     if p.get('error'): return out
     final = p.get('final') or ''
-    if final.startswith('http://'):
+    if final.startswith('http://') and not https_available(final):     # Chrome upgrades to https when it works
         out.append(('not_secure', f'when I opened {dom} from your Google listing, Chrome marked it "Not secure"', f'final URL {final}'))
     m = p.get('mobile') or {}
     if m and (not m.get('viewport') or (m.get('sw') or 0) > (m.get('vw') or 390) + 40):
