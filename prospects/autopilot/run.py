@@ -118,10 +118,12 @@ def site_state(p, website):
     """('ok'|'broken'|'unknown', why). Uses the shared rules (../site_rules.json); 'why' finishes the email sentence
     "I tapped the Website button on your Google listing and <domain> <why>". Bot walls and firewalls are 'unknown'."""
     from urllib.parse import urlparse
-    from siterules import classify
+    from siterules import classify, alt_host
     err = p.get('error') or ''
-    dns = _doh(urlparse(website if '//' in website else 'http://' + website).hostname or '') if 'ERR_NAME_NOT_RESOLVED' in err else None
-    c = classify(p.get('status') or (0 if err else 200), p.get('title'), p.get('text'), err, dns=dns, rendered=True, html_len=p.get('html_len'))
+    host = urlparse(website if '//' in website else 'http://' + website).hostname or ''
+    dns = _doh(host) if 'ERR_NAME_NOT_RESOLVED' in err else None
+    alt = _doh(alt_host(host)) if dns == 3 else None
+    c = classify(p.get('status') or (0 if err else 200), p.get('title'), p.get('text'), err, dns=dns, rendered=True, html_len=p.get('html_len'), alt_dns=alt)
     if c['verdict'] == 'BROKEN': return 'broken', c['say']
     if c['verdict'] == 'OK': return 'ok', ''
     return 'unknown', c['why']

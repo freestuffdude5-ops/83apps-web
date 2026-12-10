@@ -20,8 +20,11 @@ const E_TLS = /ERR_SSL|ERR_CERT|\bSSL\b|certificate|\bcurl (35|51|58|60)\b/i;
 
 const v = (verdict, why, say = '') => ({ verdict, why, say });
 
-export function classify({ status = 0, title = '', text = '', error = '', dns = null, rendered = false, htmlLen = null } = {}) {
+export const altHost = (host) => (host.toLowerCase().startsWith('www.') ? host.slice(4) : 'www.' + host);
+
+export function classify({ status = 0, title = '', text = '', error = '', dns = null, rendered = false, htmlLen = null, altDns = null } = {}) {
   title = title || ''; text = text || ''; error = error || ''; status = Number(status || 0);
+  if (dns === 3 && altDns === 0) return v('CHECK', 'This exact address does not exist, but the version with/without www. does: their site may work there');
   if (dns === 3) return v('BROKEN', 'Domain does not exist (expired)', "didn't load (the domain no longer exists)");
   // e.g. our own proxy's "502 upstream request failed" page
   if (E_PROXY.test(error) || (text.trim().length < THIN && E_PROXY.test(`${title} ${text.slice(0, 400)}`))) return v('UNVERIFIABLE', 'our network could not reach it');

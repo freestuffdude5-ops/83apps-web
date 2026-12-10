@@ -35,12 +35,20 @@ def _v(verdict, why, say=''):
     return {'verdict': verdict, 'why': why, 'say': say}
 
 
-def classify(status=None, title='', text='', error='', dns=None, rendered=False, html_len=None):
+def alt_host(host):
+    """The same address with or without 'www.'."""
+    return host[4:] if host.lower().startswith('www.') else 'www.' + host
+
+
+def classify(status=None, title='', text='', error='', dns=None, rendered=False, html_len=None, alt_dns=None):
     """status: HTTP status of the final page (0/None if none). title, text: page title and visible text.
     error: network error, if the page did not load. dns: DNS-over-HTTPS status for the host (3 = domain does not exist).
-    rendered: True when text comes from a real browser (a blank page is then a real blank page)."""
+    rendered: True when text comes from a real browser (a blank page is then a real blank page).
+    alt_dns: DNS status of alt_host(host), looked up when dns == 3: if that one exists, their site may just live there."""
     title, text, error = title or '', text or '', error or ''
     status = int(status or 0)
+    if dns == 3 and alt_dns == 0:
+        return _v('CHECK', 'This exact address does not exist, but the version with/without www. does: their site may work there')
     if dns == 3:
         return _v('BROKEN', 'Domain does not exist (expired)', "didn't load (the domain no longer exists)")
     if E_PROXY.search(error) or (len(text.strip()) < THIN and E_PROXY.search(f'{title} {text[:400]}')):

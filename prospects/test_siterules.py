@@ -27,6 +27,7 @@ CASES = [
     ('nginx 444, empty', dict(status=444, title='', text=''), 'UNVERIFIABLE'),
     ('bare 403', dict(status=403, title='', text='Forbidden'), 'UNVERIFIABLE'),
     ('connection reset', dict(error='page.goto: net::ERR_CONNECTION_RESET at https://x.com/'), 'UNVERIFIABLE'),
+    ('www. missing but bare domain works', dict(error='page.goto: net::ERR_NAME_NOT_RESOLVED', dns=3, alt_dns=0), 'CHECK'),
     ('DNS failed here, domain exists', dict(error='page.goto: net::ERR_NAME_NOT_RESOLVED at http://x.com/', dns=0), 'UNVERIFIABLE'),
     ('our proxy\'s 502 "upstream request failed"', dict(status=502, title='', text='upstream request failed'), 'UNVERIFIABLE'),
     ('proxy tunnel failure', dict(error='page.goto: net::ERR_TUNNEL_CONNECTION_FAILED'), 'UNVERIFIABLE'),
@@ -56,7 +57,7 @@ CASES = [
 
 def js_results():
     src = ("import { classify } from './siterules.mjs'; let s=''; process.stdin.on('data', d => s += d);"
-           "process.stdin.on('end', () => { const cs = JSON.parse(s); console.log(JSON.stringify(cs.map(c => classify({ ...c, htmlLen: c.html_len })))); });")
+           "process.stdin.on('end', () => { const cs = JSON.parse(s); console.log(JSON.stringify(cs.map(c => classify({ ...c, htmlLen: c.html_len, altDns: c.alt_dns })))); });")
     r = subprocess.run(['node', '--input-type=module', '-e', src], input=json.dumps([c for _, c, _ in CASES]), capture_output=True, text=True, cwd=HERE)
     if r.returncode: sys.exit('node failed: ' + r.stderr)
     return json.loads(r.stdout)

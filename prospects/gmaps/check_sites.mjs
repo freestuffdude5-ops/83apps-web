@@ -4,7 +4,7 @@
 //   node check_sites.mjs targets.json checked.json
 import { chromium } from 'playwright';
 import fs from 'node:fs';
-import { classify } from '../siterules.mjs';
+import { classify, altHost } from '../siterules.mjs';
 
 const [inFile, outFile] = process.argv.slice(2);
 const targets = JSON.parse(fs.readFileSync(inFile, 'utf8'));
@@ -46,7 +46,11 @@ async function check(t) {
   let host; try { host = new URL(t.website).hostname; } catch { out.verdict = 'UNVERIFIABLE'; out.why = 'bad URL'; return out; }
   const st = await dns(host);
   out.dns = st;
-  if (st === 3) { out.verdict = 'BROKEN'; out.why = 'Domain does not exist (expired): browsers show "server can\'t be found"'; return out; }
+  if (st === 3) {
+    const c = classify({ dns: 3, altDns: await dns(altHost(host)) });
+    out.verdict = c.verdict; out.why = c.verdict === 'BROKEN' ? 'Domain does not exist (expired): browsers show "server can\'t be found"' : c.why; out.say = c.say;
+    return out;
+  }
   let v, c;
   for (let i = 0; i < 2; i++) {
     if (v && v.page) await v.page.close();

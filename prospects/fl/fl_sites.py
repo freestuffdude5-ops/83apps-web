@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-from siterules import classify, settle, RULES_VERSION
+from siterules import classify, settle, alt_host, RULES_VERSION
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--db', default=os.path.join(HERE, 'data', 'fl.db'))
@@ -107,7 +107,7 @@ def check(url):
         if i == 0: time.sleep(2)
     if not last['status']:             # DNS is only looked up if the page can't be loaded (saves a TLS handshake per site)
         st = doh(host)
-        c = classify(0, '', '', error, dns=st)
+        c = classify(0, '', '', error, dns=st, alt_dns=doh(alt_host(host)) if st == 3 else None)
         last.update(dns=st, verdict=c['verdict'], why=c['why'])
     return last
 
