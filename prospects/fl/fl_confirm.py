@@ -8,7 +8,8 @@ after a rules change to clear out sites that were wrongly marked broken.
     python3 fl_confirm.py [--db data/fl.db] [--chunk 300] [--limit N] [--recheck]
 
 Every run writes data/confirm-report-<time>.csv: each site whose verdict changed, old and new, with the reason.
-Run it again a day later to confirm the first failures. Then re-run fl_export.py.
+Run it again a day later to confirm the first failures. Then run fl_othersite.py (drops businesses whose
+real site is on another domain) and re-run fl_export.py.
 """
 import csv, json, os, re, sqlite3, subprocess, sys, argparse, time, collections
 HERE = os.path.dirname(os.path.abspath(__file__))

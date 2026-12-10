@@ -2,7 +2,8 @@
     python3 fl_export.py [--db data/fl.db] [--out data/export]
 Writes: <out>/florida_businesses.db (SQLite, table `businesses`), florida_all.csv, florida_leads.csv, by_county/<County>.csv,
         summary.md.  A "lead" = independent, open, 2+ Google reviews, active in the last 12 months, and no working website
-        (none / Facebook-or-booking page only / broken: failed twice in a real check). "Needs checking" is not a lead.
+        (none / Facebook-or-booking page only / broken: failed twice in a real check), and fl_othersite.py found no working site
+        on another domain. "Needs checking" is not a lead.
 """
 import csv, json, os, re, sqlite3, sys, argparse, time, collections, datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +30,8 @@ db.row_factory = sqlite3.Row
 sites = {r['url']: r for r in db.execute('SELECT * FROM sites')}
 act = {r['cid']: r for r in db.execute('SELECT * FROM activity WHERE err IS NULL')}
 P = [dict(r) for r in db.execute('SELECT * FROM places')]
+try: other = {r['cid']: r['url'] for r in db.execute('SELECT cid, url FROM othersite WHERE url IS NOT NULL')}   # fl_othersite.py
+except sqlite3.OperationalError: other = {}
 
 
 zip_city = collections.defaultdict(collections.Counter)
@@ -88,6 +91,8 @@ for p in P:
         wwhy = s['why'] or ''; wby = s['method']
         if s['verdict'] == 'BROKEN' and (s['rules'] or 0) < RULES_VERSION:      # judged by the old, looser rules: not trusted
             wsite, wwhy = 'Needs checking', f'marked broken by an older check ({wwhy}); re-check with fl_confirm.py --recheck'
+    if wsite in ('No website', 'Facebook/social page only', 'Booking/free page only', 'Broken website') and other.get(p['cid']):
+        wsite, wwhy = 'Has a site elsewhere', f'listing link is {"missing" if kind == "none" else "not its own site" if kind != "own site" else "dead"}, but {other[p["cid"]]} works and shows its phone number'
     weak = []
     if wsite == 'Working website' and s is not None and s['viewport'] is not None:
         if s['viewport'] == 0: weak.append('not mobile-friendly')
@@ -110,6 +115,7 @@ for p in P:
     if wsite == 'Broken website': note.append(f'Website link on Google fails: {wwhy} ({"verified in a browser" if wby == "browser" else "dns/http check"}).')
     elif wsite == 'Needs checking': note.append(f'Website may be broken ({wwhy}): confirm on Google Maps before contacting.')
     elif wsite == 'Could not verify': note.append(f'Site could not be verified from our network ({wwhy}).')
+    elif wsite == 'Has a site elsewhere': note.append(f'Not a website lead: {wwhy}. At most, offer to fix the Google link.')
     elif wsite in ('No website', 'Facebook/social page only', 'Booking/free page only'): note.append(wsite + ' on the Google profile: confirm there is no newer site.')
     if weak: note.append('Website works but is outdated: ' + ', '.join(weak) + '.')
     if a and a['claimed'] == 0: note.append('Google profile is unclaimed.')

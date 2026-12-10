@@ -75,8 +75,8 @@ def doh(host):
     return st
 
 
-def fetch(url):
-    cmd = ['curl', '-sS', '-L', '-m', '20', '--max-redirs', '6', '-A', UA, '-H', 'Accept-Language: en-US,en', '-o', '-', '-w', '\n@@%{http_code}@@%{url_effective}', '--max-filesize', '400000', url]
+def fetch(url, ua=UA):
+    cmd = ['curl', '-sS', '-L', '-m', '20', '--max-redirs', '6', '-A', ua, '-H', 'Accept-Language: en-US,en', '-o', '-', '-w', '\n@@%{http_code}@@%{url_effective}', '--max-filesize', '400000', url]
     r = subprocess.run(cmd, capture_output=True, text=True, errors='replace')
     out = r.stdout
     m = re.search(r'\n@@(\d+)@@(.*)$', out, re.S)
@@ -91,7 +91,7 @@ def check(url):
     last = None
     for i in range(2):
         _t0 = time.time()
-        status, final, body, rc, err = fetch(url)
+        status, final, body, rc, err = fetch(url, UA if i == 0 else 'Mozilla/5.0')   # some Cloudflare sites 520 a spoofed Chrome UA only
         _ms = int((time.time() - _t0) * 1000)
         title = (re.search(r'<title[^>]*>(.*?)</title>', body, re.S | re.I) or [None, ''])[1]
         title = re.sub(r'\s+', ' ', title).strip()[:100]
@@ -105,6 +105,15 @@ def check(url):
             if not last['https'] and https_available(final or url): last['https'] = 1     # Chrome upgrades to https by itself
             return last
         if i == 0: time.sleep(2)
+    path = urllib.parse.urlparse(url).path.strip('/')
+    if path and last['status']:        # dead inner page (e.g. /ormond-beach/): if the homepage works, the business has a site
+        home = urllib.parse.urlparse(url)._replace(path='/', query='', fragment='').geturl()
+        hs, hf, hb, hrc, herr = fetch(home, 'Mozilla/5.0')
+        ht = re.sub(r'\s+', ' ', (re.search(r'<title[^>]*>(.*?)</title>', hb, re.S | re.I) or [None, ''])[1]).strip()[:100]
+        htx = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', re.sub(r'<(script|style|noscript)[^>]*>.*?</\1>', ' ', hb, flags=re.S | re.I))).strip()[:4000]
+        if classify(hs, ht, htx, '' if hs else f'curl {hrc}: {herr}')['verdict'] == 'OK':
+            last.update(verdict='OK', why='Listed page is dead but the homepage works: has a website (not a lead)', final=hf[:300], title=ht, status=hs)
+            return last
     if not last['status']:             # DNS is only looked up if the page can't be loaded (saves a TLS handshake per site)
         st = doh(host)
         c = classify(0, '', '', error, dns=st, alt_dns=doh(alt_host(host)) if st == 3 else None)

@@ -26,15 +26,21 @@ async function dns(host) {
 const browser = await chromium.launch({ args: ['--ignore-certificate-errors'] });
 const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 860 },
   userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36' });
+// Second try uses the browser's own user agent: some Cloudflare setups answer a spoofed Chrome UA with a 520
+// while every real visitor gets the page (All Volusia & Flagler AC, Dec 2026).
+const ctx2 = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 860 } });
 
-async function visit(url) {
-  const page = await ctx.newPage();
+async function visit(url, context = ctx) {
+  const page = await context.newPage();
   const r = {};
   try {
     const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
     await page.waitForTimeout(2500);
     r.status = resp ? resp.status() : null; r.final = page.url(); r.title = (await page.title()).slice(0, 100);
-    r.text = (await page.evaluate(() => (document.body ? document.body.innerText : ''))).replace(/\s+/g, ' ').slice(0, 4000);
+    // Frames too: a forwarded domain often shows the real site inside a full-page <frame> (ProBodies, Dec 2026)
+    const parts = [];
+    for (const f of page.frames()) parts.push(await f.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => ''));
+    r.text = parts.join(' ').replace(/\s+/g, ' ').slice(0, 4000);
     r.htmlLen = await page.evaluate(() => document.documentElement.outerHTML.length);
     r.page = page;
   } catch (e) { r.error = String(e.message).split('\n')[0].slice(0, 160); await page.close(); }
@@ -54,10 +60,20 @@ async function check(t) {
   let v, c;
   for (let i = 0; i < 2; i++) {
     if (v && v.page) await v.page.close();
-    v = await visit(t.website);
+    v = await visit(t.website, i ? ctx2 : ctx);
     c = classify({ status: v.status, title: v.title, text: v.text, error: v.error, dns: st, rendered: true, htmlLen: v.htmlLen });
     if (c.verdict === 'OK') break;
     if (i === 0) await new Promise((r) => setTimeout(r, 3000));
+  }
+  // A dead inner page (e.g. /ormond-beach/) is not a dead website: if the homepage works, the business has a site.
+  if (c.verdict !== 'OK' && new URL(t.website).pathname.replace(/\/+$/, '') !== '') {
+    const home = await visit(new URL(t.website).origin + '/', ctx2);
+    const hc = classify({ status: home.status, title: home.title, text: home.text, error: home.error, dns: st, rendered: true, htmlLen: home.htmlLen });
+    if (home.page) await home.page.close();
+    if (hc.verdict === 'OK') {
+      if (v.page) await v.page.close();
+      return { ...out, verdict: 'OK', why: 'Listed page is dead but the homepage works: has a website (not a lead)', listed_dead: true, final: home.final, title: home.title, status: home.status };
+    }
   }
   out.verdict = c.verdict; out.why = c.why; out.say = c.say;
   out.final = v.final; out.title = v.title; out.status = v.status;
