@@ -70,6 +70,17 @@ for (name, kw, want), js in zip(CASES, js_results()):
     fails += not ok
     print(f"{'ok  ' if ok else 'FAIL'} {name:42} want {want:12} py {py['verdict']:12} js {js['verdict']:12} ({py['why']})")
 
+# Link types, by domain
+from siterules import link_kind
+links = [('https://agavefreshmex.com/', 'own site'), ('https://www.fourleafclover.com', 'own site'), ('https://dogbooking.com', 'own site'),
+         ('https://x.com/joespizza', 'social'), ('http://www.facebook.com/mattysgaragedoor', 'social'), ('https://m.facebook.com/p/x', 'social'),
+         ('https://linktr.ee/lacatrina', 'social'), ('https://bgbrett4343.wixsite.com/daytona', 'booking/free page'),
+         ('https://mysite.vagaro.com/bare', 'booking/free page'), ('https://lee-nails.business.site/', 'booking/free page'),
+         ('https://www.google.com/maps/place/x', 'booking/free page'), ('', 'none'), ('www.acme-hvac.com', 'own site')]
+for url, want in links:
+    got = link_kind(url); ok = got == want; fails += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} link {url or '(empty)':45} -> {got}")
+
 # Fail-twice rule
 t0 = 1_700_000_000
 checks = [

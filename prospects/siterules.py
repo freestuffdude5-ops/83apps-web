@@ -31,6 +31,30 @@ E_TIMEOUT = re.compile(r'timeout|timed out|\bcurl 28\b', re.I)
 E_TLS = re.compile(r'ERR_SSL|ERR_CERT|\bSSL\b|certificate|\bcurl (35|51|58|60)\b', re.I)
 
 
+# What a Google "Website" link points to, judged by its domain (not by text anywhere in the URL:
+# "x.com/" used to match agavefreshmex.com, and "clover.com" fourleafclover.com).
+SOCIAL_HOSTS = ('facebook.com', 'fb.com', 'fb.me', 'instagram.com', 'linktr.ee', 'yelp.com', 'nextdoor.com', 'tiktok.com', 'twitter.com',
+                'x.com', 'youtube.com', 'youtu.be', 'linkedin.com', 'pinterest.com')
+BOOKING_HOSTS = ('booksy.com', 'vagaro.com', 'styleseat.com', 'glossgenius.com', 'square.site', 'squareup.com', 'fresha.com', 'schedulicity.com',
+                 'gocheckin.com', 'vidobooking.com', 'mindbodyonline.com', 'mindbody.io', 'toasttab.com', 'clover.com', 'doordash.com', 'ubereats.com',
+                 'grubhub.com', 'menufy.com', 'chownow.com', 'pizzamico.com', 'order.online', 'business.site', 'wixsite.com', 'godaddysites.com',
+                 'sites.google.com', 'weebly.com', 'weeblysite.com', 'localsearch.com', 'edan.io', 'jany.io', 'setmore.com', 'acuityscheduling.com',
+                 'as.me', 'opentable.com', 'resy.com', 'booking.com', 'airbnb.com', 'vrbo.com', 'offeringtree.com', 'linkin.bio', 'carrd.co',
+                 'beacons.ai', 'bit.ly', 'goo.gl', 'jobbersites.com', 'thumbtack.com', 'homeadvisor.com', 'angi.com')
+
+
+def link_kind(url):
+    """'none' | 'social' | 'booking/free page' | 'own site' for a business's website link."""
+    url = (url or '').strip()
+    if not url: return 'none'
+    m = re.match(r'^(?:[a-z][a-z0-9+.-]*://)?([^/?#:@]+)', url, re.I)
+    host = (m.group(1) if m else '').lower().rstrip('.')
+    on = lambda hosts: any(host == d or host.endswith('.' + d) for d in hosts)
+    if on(SOCIAL_HOSTS): return 'social'
+    if on(BOOKING_HOSTS) or re.match(r'(www\.)?google\.[a-z.]+$', host) and '/maps' in url: return 'booking/free page'
+    return 'own site'
+
+
 def _v(verdict, why, say=''):
     return {'verdict': verdict, 'why': why, 'say': say}
 

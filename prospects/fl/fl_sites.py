@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-from siterules import classify, settle, alt_host, RULES_VERSION
+from siterules import classify, settle, alt_host, link_kind, RULES_VERSION
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--db', default=os.path.join(HERE, 'data', 'fl.db'))
@@ -23,8 +23,6 @@ ap.add_argument('--shard', default='', help='i/n: process only every n-th site s
 ap.add_argument('--quality', action='store_true', help='re-fetch working sites that have no quality signals yet (active businesses, most reviews first)')
 args, _unknown = ap.parse_known_args()
 
-SOCIAL = re.compile(r'facebook\.com|instagram\.com|linktr\.ee|yelp\.com|nextdoor\.com|tiktok\.com|twitter\.com|x\.com/|youtube\.com|linkedin\.com|pinterest\.com', re.I)
-BOOKING = re.compile(r'booksy|vagaro|styleseat|glossgenius|square\.site|squareup|fresha|schedulicity|gocheckin|vidobooking|mindbody|toasttab|clover\.com|doordash|ubereats|grubhub|menufy|chownow|order\.online|business\.site|wixsite|godaddysites|sites\.google|weebly\.com|localsearch\.com|edan\.io|jany\.io|setmore|acuity|opentable|resy\.com|booking\.com|airbnb|vrbo|offeringtree|linkin\.bio|carrd\.co|beacons\.ai|bit\.ly|google\.com/maps|goo\.gl|maps\.app', re.I)
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
 
 db = sqlite3.connect(args.db, check_same_thread=False, timeout=120)
@@ -113,10 +111,7 @@ def check(url):
 
 
 def kind_of(w):
-    if not w: return 'none'
-    if SOCIAL.search(w): return 'social'
-    if BOOKING.search(w): return 'booking/free page'
-    return 'own site'
+    return link_kind(w)          # by domain: see siterules.link_kind
 
 
 if __name__ == '__main__':
