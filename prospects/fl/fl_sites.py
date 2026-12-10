@@ -1,6 +1,8 @@
 """Stage 2: quick website check for every business whose Google profile links its own website.
 DNS (Google DoH, cross-checked with Cloudflare) + one HTTP request, classified with the same rules as gmaps/check_sites.mjs.
-Verdicts: OK / BROKEN / CHECK / UNVERIFIABLE. BROKEN and CHECK are later confirmed with a real browser (fl_confirm.py).
+Verdicts: OK / BROKEN / CHECK / UNVERIFIABLE, decided by the shared rules in ../siterules.py (site_rules.json).
+A site is only stored as BROKEN once it has failed twice, 20+ hours apart (siterules.settle); a first failure is CHECK.
+CHECK and UNVERIFIABLE are later re-checked with a real browser (fl_confirm.py).
 
     python3 fl_sites.py [--db data/fl.db] [--workers 24] [--limit N]
 Resumable: sites already in the `sites` table are skipped.
@@ -9,6 +11,9 @@ import json, re, sqlite3, subprocess, sys, os, time, threading, argparse, urllib
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..'))
+from siterules import classify, settle, RULES_VERSION
+
 ap = argparse.ArgumentParser()
 ap.add_argument('--db', default=os.path.join(HERE, 'data', 'fl.db'))
 ap.add_argument('--workers', type=int, default=24)
@@ -20,26 +25,18 @@ args, _unknown = ap.parse_known_args()
 
 SOCIAL = re.compile(r'facebook\.com|instagram\.com|linktr\.ee|yelp\.com|nextdoor\.com|tiktok\.com|twitter\.com|x\.com/|youtube\.com|linkedin\.com|pinterest\.com', re.I)
 BOOKING = re.compile(r'booksy|vagaro|styleseat|glossgenius|square\.site|squareup|fresha|schedulicity|gocheckin|vidobooking|mindbody|toasttab|clover\.com|doordash|ubereats|grubhub|menufy|chownow|order\.online|business\.site|wixsite|godaddysites|sites\.google|weebly\.com|localsearch\.com|edan\.io|jany\.io|setmore|acuity|opentable|resy\.com|booking\.com|airbnb|vrbo|offeringtree|linkin\.bio|carrd\.co|beacons\.ai|bit\.ly|google\.com/maps|goo\.gl|maps\.app', re.I)
-BROKEN = [
-    (re.compile(r'buy this domain|domain is for sale|this domain (name )?(may be|is) for sale|make an offer on this domain|afternic|hugedomains|dan\.com|sedo\.com', re.I), 'Domain parked / for sale'),
-    (re.compile(r'this domain has expired|domain has expired|renew now|website expired|site has expired|subscription expired', re.I), 'Website or domain expired'),
-    (re.compile(r'account (has been )?suspended|domain temporarily disabled|this site has been suspended|hosting account.*(suspended|disabled)', re.I), 'Hosting suspended'),
-    (re.compile(r"isn.t connected to a site|connectyourdomain|site not found|this site is not published|does not have a domain assigned|there is no site here|domain not configured|reconnect your domain", re.I), 'Builder error: site not connected / not found'),
-    (re.compile(r'welcome to nginx|apache2 (ubuntu|debian) default page|http server test page|default web page|future home of something quite cool|parked free, courtesy of godaddy', re.I), 'Blank server / parked default page'),
-    (re.compile(r'web server is down|error code 52[0-6]|origin (is )?unreachable|connection timed out.*cloudflare|dns resolution error', re.I), 'Server down (Cloudflare error)'),
-]
-WALL = re.compile(r'just a moment|verify you are human|attention required|checking your browser|access denied|request forbidden|captcha|enable javascript and cookies', re.I)
-SPAM = re.compile(r'slot gacor|togel|judi|casino online|situs|sabung|betting', re.I)
-PROXY = re.compile(r'upstream connect error|upstream request failed|tunnel|proxy', re.I)
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
 
 db = sqlite3.connect(args.db, check_same_thread=False, timeout=120)
 db.execute('PRAGMA journal_mode=WAL')
 db.execute('PRAGMA synchronous=NORMAL')
 db.execute('CREATE TABLE IF NOT EXISTS sites(url TEXT PRIMARY KEY, host TEXT, dns INTEGER, status INTEGER, final TEXT, title TEXT, verdict TEXT, why TEXT, method TEXT, ts REAL)')
-for _c, _t in (('https', 'INTEGER'), ('viewport', 'INTEGER'), ('generator', 'TEXT'), ('copyright', 'INTEGER'), ('bytes', 'INTEGER'), ('ms', 'INTEGER'), ('emails', 'TEXT'), ('facebook', 'TEXT'), ('instagram', 'TEXT')):
+for _c, _t in (('https', 'INTEGER'), ('viewport', 'INTEGER'), ('generator', 'TEXT'), ('copyright', 'INTEGER'), ('bytes', 'INTEGER'), ('ms', 'INTEGER'), ('emails', 'TEXT'), ('facebook', 'TEXT'), ('instagram', 'TEXT'), ('first_fail', 'REAL'), ('rules', 'INTEGER')):
     try: db.execute(f'ALTER TABLE sites ADD COLUMN {_c} {_t}')
     except sqlite3.OperationalError: pass
+# Verdicts from before the shared rules (rules IS NULL): a stored BROKEN counts as one failure at the time it was seen.
+db.execute("UPDATE sites SET first_fail=ts WHERE verdict='BROKEN' AND first_fail IS NULL AND rules IS NULL")
+db.commit()
 lock = threading.Lock()
 dns_cache = {}
 
@@ -93,7 +90,6 @@ def check(url):
     try: host = urllib.parse.urlparse(url).hostname or ''
     except Exception: host = ''
     if not host: return dict(url=url, host='', dns=None, status=0, final='', title='', verdict='UNVERIFIABLE', why='bad URL')
-    st = None          # DNS is only looked up if the page can't be loaded (saves a TLS handshake per site)
     last = None
     for i in range(2):
         _t0 = time.time()
@@ -101,28 +97,18 @@ def check(url):
         _ms = int((time.time() - _t0) * 1000)
         title = (re.search(r'<title[^>]*>(.*?)</title>', body, re.S | re.I) or [None, ''])[1]
         title = re.sub(r'\s+', ' ', title).strip()[:100]
-        text = re.sub(r'\s+', ' ', re.sub(r'<(script|style)[^>]*>.*?</\1>', ' ', body, flags=re.S | re.I))
-        text = re.sub(r'<[^>]+>', ' ', text)[:3000]
-        hay = f'{title} {text}'
-        last = dict(url=url, host=host, dns=st, status=status, final=final[:300], title=title)
-        if status and status < 400 and not any(r.search(hay) for r, _ in BROKEN) and not WALL.search(hay) and not PROXY.search(hay[:400]):
-            last.update(verdict='CHECK' if SPAM.search(hay) else 'OK', why='shows spam (may be cloaked)' if SPAM.search(hay) else 'loads'); last.update(quality(body, final, _ms)); return last
+        text = re.sub(r'<(script|style|noscript)[^>]*>.*?</\1>', ' ', body, flags=re.S | re.I)
+        text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', text)).strip()[:4000]
+        error = '' if status else f'curl {rc}: {err}'
+        c = classify(status, title, text, error)
+        last = dict(url=url, host=host, dns=None, status=status, final=final[:300], title=title, verdict=c['verdict'], why=c['why'])
+        if c['verdict'] == 'OK' or (c['verdict'] == 'CHECK' and 'spam' in c['why']):
+            last.update(quality(body, final, _ms)); return last
         if i == 0: time.sleep(2)
-    st = doh(host); last['dns'] = st
-    if st == 3: return dict(url=url, host=host, dns=3, status=0, final='', title='', verdict='BROKEN', why='Domain does not exist (expired)')
-    hay = f'{title} {text} {err}'
-    rule = next((w for r, w in BROKEN if r.search(hay)), None)
-    if status == 0 and rc == 6 or (status == 0 and 'resolve' in err.lower()):
-        last.update(verdict='BROKEN' if st in (3, 2) else 'UNVERIFIABLE', why='Domain does not resolve' if st in (3, 2) else 'our network could not reach it')
-    elif rule: last.update(verdict='BROKEN', why=rule)
-    elif PROXY.search(hay) or (status == 0 and rc in (56, 7)): last.update(verdict='UNVERIFIABLE', why='our network could not reach it')
-    elif WALL.search(hay) or status in (401, 403, 429): last.update(verdict='UNVERIFIABLE', why='bot protection page')
-    elif status in (404, 410): last.update(verdict='BROKEN', why=f'Homepage returns "not found" (HTTP {status})')
-    elif status >= 500: last.update(verdict='CHECK', why=f'Server error HTTP {status}')
-    elif status == 0 and rc == 28: last.update(verdict='CHECK', why='Timed out')
-    elif status == 0 and rc in (35, 51, 58, 60): last.update(verdict='CHECK', why='Certificate/TLS error')
-    elif status == 0: last.update(verdict='CHECK', why=f'Could not load (curl {rc})')
-    else: last.update(verdict='CHECK', why=f'HTTP {status}')
+    if not last['status']:             # DNS is only looked up if the page can't be loaded (saves a TLS handshake per site)
+        st = doh(host)
+        c = classify(0, '', '', error, dns=st)
+        last.update(dns=st, verdict=c['verdict'], why=c['why'])
     return last
 
 
@@ -135,6 +121,7 @@ def kind_of(w):
 
 if __name__ == '__main__':
     done = {r[0] for r in db.execute('SELECT url FROM sites')}
+    prev_fail = dict(db.execute('SELECT url, first_fail FROM sites WHERE first_fail IS NOT NULL'))
     urls = [w for (w, _) in db.execute("SELECT website, MAX(COALESCE(reviews, 2)) m FROM places WHERE website IS NOT NULL AND website<>'' AND closed=0 GROUP BY website HAVING m >= ? ORDER BY m DESC", (args.minreviews,))]
     todo = [u for u in urls if kind_of(u) == 'own site' and u not in done]
     if args.quality:
@@ -153,7 +140,7 @@ if __name__ == '__main__':
             except sqlite3.OperationalError as e:
                 if 'locked' not in str(e) and 'busy' not in str(e): raise
                 time.sleep(0.5 + random.random())
-    SQL = 'INSERT OR REPLACE INTO sites(url,host,dns,status,final,title,verdict,why,method,ts,https,viewport,generator,copyright,bytes,ms,emails,facebook,instagram) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+    SQL = 'INSERT OR REPLACE INTO sites(url,host,dns,status,final,title,verdict,why,method,ts,https,viewport,generator,copyright,bytes,ms,emails,facebook,instagram,first_fail,rules) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     buf = []
     def flush():
         rows = buf[:]; del buf[:]
@@ -162,9 +149,11 @@ if __name__ == '__main__':
         global n
         try: r = check(u)
         except Exception as e: r = dict(url=u, host='', dns=None, status=0, final='', title='', verdict='UNVERIFIABLE', why=f'checker error {str(e)[:60]}')
+        verdict, why, first_fail = settle(r['verdict'], r['why'], prev_fail.get(u))
         with lock:
-            buf.append((r['url'], r['host'], r['dns'], r['status'], r['final'], r['title'], r['verdict'], r['why'], 'curl', time.time(),
-                        r.get('https'), r.get('viewport'), r.get('generator'), r.get('copyright'), r.get('bytes'), r.get('ms'), r.get('emails'), r.get('facebook'), r.get('instagram')))
+            buf.append((r['url'], r['host'], r['dns'], r['status'], r['final'], r['title'], verdict, why, 'curl', time.time(),
+                        r.get('https'), r.get('viewport'), r.get('generator'), r.get('copyright'), r.get('bytes'), r.get('ms'), r.get('emails'), r.get('facebook'), r.get('instagram'),
+                        first_fail, RULES_VERSION))
             n += 1
             if len(buf) >= 50: flush()
             if n % 400 == 0: print(n, flush=True)

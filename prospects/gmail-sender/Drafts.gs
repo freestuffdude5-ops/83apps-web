@@ -248,17 +248,34 @@ function toHtml_(body, nImages) {
 function signature_() {
   return "Hayden\n83 App Studio\nHayden@83appstudio.com\n83 APPS LLC, PO BOX 730331, ORMOND BEACH FL 32174\n\nIf you'd rather not hear from me, just reply and let me know.";
 }
+// Is the site still broken? 'broken' | 'ok' | 'unknown' (bot wall, firewall, timeout: a person should look).
+// SITE_RULES_ is an exact copy of prospects/site_rules.json (test_sitecheck.cjs fails if they differ).
+const SITE_RULES_ = {"thin_chars": 1000, "wall_status": [401, 403, 407, 429, 444, 999], "wall": "just a moment|verify you are human|attention required|checking your browser|access denied|request forbidden|captcha|enable javascript and cookies|security checkpoint|connection verification|ddos protection|are you a robot|are you human|bot verification|human verification|website firewall|pardon our interruption|one more step|please wait while we verify|incapsula|request unsuccessful|your access to this site has been limited|not acceptable", "broken": [{"why": "Domain parked / for sale", "say": "now shows a \"domain for sale\" page", "re": "buy this domain|(this )?domain( name)? (is|may be) for sale|make an offer on this domain|is for sale.{0,60}(hugedomains|afternic|sedo|godaddy)|\\bhugedomains\\.com|\\bafternic\\.com|\\bsedo\\.com|\\bdan\\.com"}, {"why": "Website or domain expired", "say": "shows an \"expired\" page", "re": "(this )?domain( name)? has expired|this (website|site) has expired|website (has )?expired|(website|hosting|site) subscription (has )?expired"}, {"why": "Hosting suspended", "say": "shows a \"suspended\" page", "re": "account (has been )?suspended|this (site|website|account) has been suspended|domain temporarily disabled|hosting account.{0,40}(suspended|disabled)"}, {"why": "Builder error: site not connected / not found", "say": "shows a \"site not found\" page", "re": "isn.t connected to a (web)?site|connectyourdomain|site not found|this site (is not|isn.t) published|does not have a domain assigned|there is no site here|domain (is )?not configured|reconnect your domain"}, {"why": "Blank server / parked default page", "say": "shows a blank server page instead of your site", "re": "welcome to nginx|apache2 (ubuntu|debian) default page|http server test page|test page for the (apache|nginx)|default web page|future home of something quite cool|parked free,? courtesy of godaddy|coming soon.{0,80}godaddy|^\\s*it works!\\s*$"}, {"why": "Website shows an error instead of the site", "say": "shows an error page instead of your site", "re": "there has been a critical error on (this|your) website|error establishing a database connection"}, {"why": "Server down (Cloudflare error)", "say": "shows a server error page", "re": "error code:? 52[0-6]|web server is down|origin (is )?unreachable|origin dns error|dns points to prohibited ip|dns resolution error|connection timed out.{0,80}cloudflare"}], "not_found_title": "\\b404\\b|\\b410\\b|not found|page (cannot|can.t) be found|doesn.t exist", "spam": "slot gacor|\\btogel\\b|\\bjudi (online|bola|slot)\\b|situs (judi|slot|togel|resmi)|sabung ayam|\\bslot (online|88|deposit)\\b|agen (judi|slot|togel)|casino online|online casino|体育|娱乐"};
+function siteState_(res) {
+  const R = SITE_RULES_;
+  if (res.error) return /DNS error|resolve/i.test(res.error) ? 'broken' : 'unknown';
+  const body = res.body || '';
+  const title = ((body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').replace(/\s+/g, ' ').trim();
+  const text = body.replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const thin = text.length < R.thin_chars;
+  const seen = (re) => new RegExp(re, 'i').test(title) || (thin && new RegExp(re, 'i').test(text));
+  if (R.broken.some((b) => seen(b.re))) return 'broken';
+  if (R.wall_status.indexOf(res.code) >= 0 || seen(R.wall)) return 'unknown';
+  if (res.code === 404 || res.code === 410) return (new RegExp(R.not_found_title, 'i').test(title) || thin) ? 'broken' : 'ok';
+  if (res.code >= 500) return thin ? 'broken' : 'ok';
+  if (res.code >= 400) return 'unknown';
+  if (text.length < 40) return body.length < 2000 ? 'broken' : 'unknown';   // tiny page = blank; bigger = probably drawn by JavaScript
+  return 'ok';
+}
 function recheckClaims_(website, claims) {
   const list = String(claims).split(',').map(x => x.trim()).filter(Boolean);
   if (!website || !list.length) return null;
   const res = fetchFollow_(String(website));
   for (const c of list) {
     if (c === 'broken') {
-      if (res.error) continue;
-      if (res.code === 401 || res.code === 403 || res.code === 429) return 'website could not be re-checked (HTTP ' + res.code + '), check it yourself';
-      if (res.code >= 400) continue;
-      if (/buy this domain|for sale|expired|suspended|not found|isn.t connected|no site here|default page|welcome to nginx|it works!/i.test(res.body.slice(0, 20000))) continue;
-      if (res.body.replace(/<[^>]+>/g, '').trim().length < 40) continue;
+      const st = siteState_(res);
+      if (st === 'broken') continue;
+      if (st === 'unknown') return 'website could not be re-checked (' + (res.error || 'HTTP ' + res.code) + '), check it yourself';
       return 'website works again (claim "didn\'t load" no longer true)';
     }
     if (res.error || res.code >= 400) return 'website could not be re-checked (' + (res.error || 'HTTP ' + res.code) + ')';

@@ -2,7 +2,7 @@
     python3 fl_export.py [--db data/fl.db] [--out data/export]
 Writes: <out>/florida_businesses.db (SQLite, table `businesses`), florida_all.csv, florida_leads.csv, by_county/<County>.csv,
         summary.md.  A "lead" = independent, open, 2+ Google reviews, active in the last 12 months, and no working website
-        (none / Facebook-or-booking page only / broken / needs checking).
+        (none / Facebook-or-booking page only / broken: failed twice in a real check). "Needs checking" is not a lead.
 """
 import csv, json, os, re, sqlite3, sys, argparse, time, collections, datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -13,6 +13,7 @@ ap.add_argument('--minreviews', type=int, default=2)
 args = ap.parse_args()
 sys.argv = ['x', '--db', args.db]
 from fl_sites import kind_of
+from siterules import RULES_VERSION
 
 src = open(os.path.join(HERE, '..', 'gmaps', 'targets.py')).read()
 CHAIN = re.compile(re.search(r'CHAIN = re\.compile\(r"([^"]+)"', src).group(1), re.I)
@@ -85,6 +86,8 @@ for p in P:
     else:
         wsite = {'OK': 'Working website', 'BROKEN': 'Broken website', 'CHECK': 'Needs checking', 'UNVERIFIABLE': 'Could not verify'}[s['verdict']]
         wwhy = s['why'] or ''; wby = s['method']
+        if s['verdict'] == 'BROKEN' and (s['rules'] or 0) < RULES_VERSION:      # judged by the old, looser rules: not trusted
+            wsite, wwhy = 'Needs checking', f'marked broken by an older check ({wwhy}); re-check with fl_confirm.py --recheck'
     weak = []
     if wsite == 'Working website' and s is not None and s['viewport'] is not None:
         if s['viewport'] == 0: weak.append('not mobile-friendly')
@@ -95,7 +98,7 @@ for p in P:
     ig_url = (w if 'instagram.com' in w else '') or (s['instagram'] if s is not None and s['instagram'] else '')
     site_emails = (s['emails'] if s is not None and s['emails'] else '')
     active = 'closed' if closed else 'active' if days is not None and days <= 365 else 'stale' if days is not None else 'unknown'
-    no_site = wsite in ('No website', 'Facebook/social page only', 'Booking/free page only', 'Broken website', 'Needs checking')
+    no_site = wsite in ('No website', 'Facebook/social page only', 'Booking/free page only', 'Broken website')   # 'Needs checking' is not proof
     independent = not is_chain and not excluded
     lead = independent and not closed and not temp and (reviews or 0) >= args.minreviews and active == 'active' and no_site
     weak_lead = int(bool(weak) and independent and not closed and not temp and (reviews or 0) >= args.minreviews and active == 'active')

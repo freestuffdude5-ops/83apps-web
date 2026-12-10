@@ -1,0 +1,24 @@
+{
+  "_about": "One set of rules for deciding whether a business website is broken. Read by siterules.py (fl_sites.py, fl_confirm.py, autopilot/run.py) and siterules.mjs (gmaps/check_sites.mjs). Patterns are case-insensitive and must work in both Python and JavaScript. Text rules only count when they are in the page title or the page is nearly empty (fewer than thin_chars characters of visible text), so a working site that happens to say 'Renew now' or 'How it works!' is never marked broken.",
+  "thin_chars": 1000,
+  "wall_status": [401, 403, 407, 429, 444, 999],
+  "wall": "just a moment|verify you are human|attention required|checking your browser|access denied|request forbidden|captcha|enable javascript and cookies|security checkpoint|connection verification|ddos protection|are you a robot|are you human|bot verification|human verification|website firewall|pardon our interruption|one more step|please wait while we verify|incapsula|request unsuccessful|your access to this site has been limited|not acceptable",
+  "broken": [
+    {"why": "Domain parked / for sale", "say": "now shows a \"domain for sale\" page",
+     "re": "buy this domain|(this )?domain( name)? (is|may be) for sale|make an offer on this domain|is for sale.{0,60}(hugedomains|afternic|sedo|godaddy)|\\bhugedomains\\.com|\\bafternic\\.com|\\bsedo\\.com|\\bdan\\.com"},
+    {"why": "Website or domain expired", "say": "shows an \"expired\" page",
+     "re": "(this )?domain( name)? has expired|this (website|site) has expired|website (has )?expired|(website|hosting|site) subscription (has )?expired"},
+    {"why": "Hosting suspended", "say": "shows a \"suspended\" page",
+     "re": "account (has been )?suspended|this (site|website|account) has been suspended|domain temporarily disabled|hosting account.{0,40}(suspended|disabled)"},
+    {"why": "Builder error: site not connected / not found", "say": "shows a \"site not found\" page",
+     "re": "isn.t connected to a (web)?site|connectyourdomain|site not found|this site (is not|isn.t) published|does not have a domain assigned|there is no site here|domain (is )?not configured|reconnect your domain"},
+    {"why": "Blank server / parked default page", "say": "shows a blank server page instead of your site",
+     "re": "welcome to nginx|apache2 (ubuntu|debian) default page|http server test page|test page for the (apache|nginx)|default web page|future home of something quite cool|parked free,? courtesy of godaddy|coming soon.{0,80}godaddy|^\\s*it works!\\s*$"},
+    {"why": "Website shows an error instead of the site", "say": "shows an error page instead of your site",
+     "re": "there has been a critical error on (this|your) website|error establishing a database connection"},
+    {"why": "Server down (Cloudflare error)", "say": "shows a server error page",
+     "re": "error code:? 52[0-6]|web server is down|origin (is )?unreachable|origin dns error|dns points to prohibited ip|dns resolution error|connection timed out.{0,80}cloudflare"}
+  ],
+  "not_found_title": "\\b404\\b|\\b410\\b|not found|page (cannot|can.t) be found|doesn.t exist",
+  "spam": "slot gacor|\\btogel\\b|\\bjudi (online|bola|slot)\\b|situs (judi|slot|togel|resmi)|sabung ayam|\\bslot (online|88|deposit)\\b|agen (judi|slot|togel)|casino online|online casino|体育|娱乐"
+}

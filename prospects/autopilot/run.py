@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.join(HERE, '..'))
 DATA = os.path.join(HERE, 'data')
 EXPORT = os.path.join(HERE, '..', 'fl', 'data', 'export', 'florida_businesses.db')
 os.makedirs(DATA, exist_ok=True)
@@ -104,39 +105,26 @@ def select():
 
 
 # ---------------------------------------------------------------- probe
-BROKEN = [(re.compile(p, re.I), w) for p, w in [
-    (r'buy this domain|domain is for sale|may be for sale|make an offer on this domain|afternic|hugedomains|dan\.com|sedo', 'now shows a "domain for sale" page'),
-    (r'domain has expired|this domain has expired|renew now|website expired|site has expired|subscription expired', 'shows an "expired" page'),
-    (r'account (has been )?suspended|site has been suspended|temporarily disabled', 'shows a "suspended" page'),
-    (r"isn.t connected to a site|site not found|not published|there is no site here|domain not configured", 'shows a "site not found" page'),
-    (r'welcome to nginx|apache2 .*default page|it works!|default web page|parked free', "shows a blank server page instead of your site"),
-    (r'error code 52[0-6]|web server is down|origin is unreachable', 'shows a server error page')]]
-PROXY = re.compile(r'upstream connect error|ERR_TUNNEL|ERR_PROXY|just a moment|verify you are human|captcha|access denied', re.I)
+def _doh(host):
+    """DNS-over-HTTPS status for host (3 = the domain does not exist), from Google then Cloudflare; None if neither answered."""
+    import requests
+    for base in ('https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query'):
+        try: return requests.get(base, params={'name': host, 'type': 'A'}, headers={'accept': 'application/dns-json'}, timeout=15).json().get('Status')
+        except Exception: pass
+    return None
 
 
 def site_state(p, website):
-    """('ok'|'broken'|'unknown', why)"""
-    from emails import has_mx, host_of
+    """('ok'|'broken'|'unknown', why). Uses the shared rules (../site_rules.json); 'why' finishes the email sentence
+    "I tapped the Website button on your Google listing and <domain> <why>". Bot walls and firewalls are 'unknown'."""
+    from urllib.parse import urlparse
+    from siterules import classify
     err = p.get('error') or ''
-    hay = f"{p.get('title') or ''} {(p.get('text') or '')[:1500]} {err}"
-    if PROXY.search(hay): return 'unknown', 'bot wall / network'
-    if 'ERR_NAME_NOT_RESOLVED' in err:
-        try:
-            import requests
-            j = requests.get(f'https://dns.google/resolve?name={host_of(website)}&type=A', timeout=15).json()
-            if j.get('Status') == 3: return 'broken', "didn't load (the domain no longer exists)"
-        except Exception: pass
-        return 'broken', "didn't load"
-    if re.search(r'ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED|ERR_CONNECTION_RESET|ERR_SSL|ERR_CERT', err): return 'broken', "didn't load"
-    if 'Timeout' in err: return 'unknown', 'timeout'
-    if err: return 'unknown', err[:80]
-    for rx, why in BROKEN:
-        if rx.search(hay): return 'broken', why
-    st = p.get('status') or 200
-    if st in (404, 410): return 'broken', 'shows a "page not found" error'
-    if st >= 500: return 'broken', 'shows a server error page'
-    if len((p.get('text') or '').strip()) < 40 and (p.get('html_len') or 0) < 2000: return 'broken', 'loads a blank page'
-    return 'ok', ''
+    dns = _doh(urlparse(website if '//' in website else 'http://' + website).hostname or '') if 'ERR_NAME_NOT_RESOLVED' in err else None
+    c = classify(p.get('status') or (0 if err else 200), p.get('title'), p.get('text'), err, dns=dns, rendered=True, html_len=p.get('html_len'))
+    if c['verdict'] == 'BROKEN': return 'broken', c['say']
+    if c['verdict'] == 'OK': return 'ok', ''
+    return 'unknown', c['why']
 
 
 def probe():
@@ -164,7 +152,10 @@ def probe():
         p['state'], p['why'] = state, why
         if state == 'unknown': set_(r['cid'], stage='skipped', skip=f'could not verify the website ({why})', probe=p); continue
         if r['kind'] == 'broken' and state == 'ok': set_(r['cid'], kind='site')
-        if r['kind'] == 'site' and state == 'broken': set_(r['cid'], kind='broken')
+        if r['kind'] == 'site' and state == 'broken':
+            # One failed visit is not proof: only sites the Florida pipeline confirmed broken (failed twice, a day apart)
+            # get a "didn't load" email. This one waits for that confirmation.
+            set_(r['cid'], stage='skipped', skip=f'website failed once in our probe ({why}), not yet confirmed broken', probe=p); continue
         set_(r['cid'], stage='probed', probe=p)
     print('probed', len(got))
 
